@@ -264,13 +264,11 @@ let tasks = [];
 let wishes = { danya: [], vlada: [] };
 let timeline = { photoDanya: null, photoVlada: null, startDate: null };
 
-// ================= ПОДКЛЮЧЕНИЕ =================
 function showMain() {
   document.getElementById('connect-screen').style.display = 'none';
   document.getElementById('main-screen').classList.add('active');
   document.getElementById('nav').classList.add('active');
   
-  // Показываем код в плашке
   document.getElementById('display-room-code').textContent = roomCode;
   
   renderAll();
@@ -311,8 +309,6 @@ document.getElementById('btn-generate').onclick = () => {
   const code = Math.random().toString(36).substring(2, 8).toUpperCase();
   localStorage.setItem('roomCode', code);
   roomCode = code;
-  document.getElementById('generated-box').style.display = 'block';
-  document.getElementById('generated-code').textContent = code;
   syncData(code);
 };
 
@@ -326,7 +322,6 @@ document.getElementById('btn-connect').onclick = () => {
 
 if (roomCode) { syncData(roomCode); }
 
-// ================= ФУНКЦИЯ КОПИРОВАНИЯ КОДА =================
 window.copyCode = function() {
   if (!roomCode) return;
   navigator.clipboard.writeText(roomCode).then(() => {
@@ -339,7 +334,6 @@ window.copyCode = function() {
   });
 };
 
-// ================= НАВИГАЦИЯ =================
 document.querySelectorAll('.nav-btn').forEach(btn => {
   btn.onclick = () => {
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
@@ -349,7 +343,6 @@ document.querySelectorAll('.nav-btn').forEach(btn => {
   };
 });
 
-// ================= ПЛАНИРОВЩИК =================
 const EMOJIS = ['🍳','🧽','🧺','🛒','🗑️','🐾','💻','❤️','💊','🏠','⭐','✨'];
 let selectedEmoji = '✨';
 
@@ -408,7 +401,6 @@ document.getElementById('btn-add-task').onclick = () => {
   input.value = '';
 };
 
-// ================= КАЛЕНДАРЬ И ТАЙМЛАЙН =================
 const selDay = document.getElementById('sel-day');
 const selMonth = document.getElementById('sel-month');
 const selYear = document.getElementById('sel-year');
@@ -502,4 +494,111 @@ window.uploadTimelinePhoto = function(person, inputEl) {
 function plural(n, one, few, many) {
   const mod10 = n % 10, mod100 = n % 100;
   if (mod10 === 1 && mod100 !== 11) return one;
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 <
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return few;
+  return many;
+}
+
+function renderWishes() {
+  ['danya','vlada'].forEach(person => {
+    const list = document.getElementById('wish-list-' + person);
+    list.innerHTML = '';
+    const items = wishes[person] || [];
+    if (items.length === 0) {
+      list.innerHTML = '<div style="text-align:center;color:#9A8F9A;font-size:13px;padding:20px;">Пока пусто — добавь первую хотелку 💫</div>';
+      return;
+    }
+    items.forEach(w => {
+      const el = document.createElement('div');
+      el.className = 'wish-item';
+      el.innerHTML = `
+        ${w.photo ? `<img src="${w.photo}">` : `<div class="noimg">🎁</div>`}
+        <div class="info">
+          ${w.note ? `<div class="note">${escapeHtml(w.note)}</div>` : ''}
+          ${w.link ? `<a href="${escapeHtml(w.link)}" target="_blank">${escapeHtml(w.link)}</a>` : ''}
+        </div>
+        <span class="del">×</span>`;
+      el.querySelector('.del').onclick = () => { remove(ref(db, `rooms/${roomCode}/wishes/${person}/${w.id}`)); };
+      list.appendChild(el);
+    });
+  });
+}
+
+document.querySelectorAll('.wish-avatar').forEach(av => {
+  av.onclick = () => {
+    document.getElementById('wish-avatars').style.display = 'none';
+    document.getElementById('wish-detail-' + av.dataset.person).classList.add('active');
+  };
+});
+document.querySelectorAll('.wish-back').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('.wish-detail').forEach(d => d.classList.remove('active'));
+    document.getElementById('wish-avatars').style.display = 'flex';
+  };
+});
+
+let currentPerson = null;
+let currentPhoto = null;
+const modalBg = document.getElementById('modal-bg');
+const fileInput = document.getElementById('file-input');
+const previewImg = document.getElementById('preview-img');
+
+document.querySelectorAll('[data-add]').forEach(btn => {
+  btn.onclick = () => {
+    currentPerson = btn.dataset.add;
+    currentPhoto = null;
+    fileInput.value = '';
+    previewImg.style.display = 'none';
+    document.getElementById('wish-link').value = '';
+    document.getElementById('wish-note').value = '';
+    modalBg.classList.add('active');
+  };
+});
+
+fileInput.onchange = () => {
+  const file = fileInput.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      const MAX_WIDTH = 400;
+      let scale = Math.min(1, MAX_WIDTH / img.width);
+      canvas.width = img.width * scale;
+      canvas.height = img.height * scale;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      currentPhoto = canvas.toDataURL('image/jpeg', 0.7);
+      previewImg.src = currentPhoto;
+      previewImg.style.display = 'block';
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+};
+
+document.getElementById('btn-cancel-wish').onclick = () => modalBg.classList.remove('active');
+document.getElementById('btn-save-wish').onclick = () => {
+  const link = document.getElementById('wish-link').value.trim();
+  const note = document.getElementById('wish-note').value.trim();
+  if (!link && !note && !currentPhoto) { alert('Добавь фото, ссылку или заметку'); return; }
+  const newWishRef = push(ref(db, `rooms/${roomCode}/wishes/${currentPerson}`));
+  set(newWishRef, { id: newWishRef.key, photo: currentPhoto || null, link: link || null, note: note || null });
+  modalBg.classList.remove('active');
+};
+
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function renderAll() {
+  renderEmojiPicker();
+  renderTasks();
+  renderWishes();
+  initCalendar();
+  renderTimeline();
+}
+</script>
+</body>
+</html>
